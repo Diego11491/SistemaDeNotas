@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="es">
+
+<head>
+  <meta charset="utf-8" />
+  <title>Gestión de Usuarios – Sistema de Notas</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+    }
+
+    body {
+      margin: 24px;
+      background: #fafafa;
+      color: #222;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+    }
+
+    .grid {
+      display: grid;
+      gap: 16px;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    }
+
+    .card {
+      background: #fff;
+      border: 1px solid #eee;
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, .04);
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    label {
+      width: 110px;
+      font-weight: 600;
+    }
+
+    input {
+      flex: 1;
+      padding: 8px;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+    }
+
+    button {
+      padding: 10px 14px;
+      border: 0;
+      border-radius: 10px;
+      background: #111;
+      color: #fff;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: .6;
+      cursor: not-allowed;
+    }
+
+    .muted {
+      color: #666;
+      font-size: 14px;
+    }
+
+    .log {
+      white-space: pre-wrap;
+      background: #0b1020;
+      color: #d1f5ff;
+      padding: 12px;
+      border-radius: 10px;
+      min-height: 80px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    th,
+    td {
+      border-bottom: 1px solid #eee;
+      padding: 8px;
+      text-align: left;
+    }
+
+    .ok {
+      color: #0a7f2e;
+      font-weight: 700;
+    }
+
+    .err {
+      color: #b00020;
+      font-weight: 700;
+    }
+  </style>
+</head>
+
+<body>
+
+  <h1>Sistema de Notas</h1>
+  <p class="muted">Demostración de CRUD + lógica de negocio con capas (Controller → Service → DAO JDBC) y MySQL.</p>
+
+  <div class="grid">
+    <!-- ALUMNO -->
+    <section class="card">
+      <h2>Crear Alumno</h2>
+      <div class="row"><label>DNI</label><input id="al_dni" placeholder="11223344"></div>
+      <div class="row"><label>Nombre</label><input id="al_nombre" placeholder="Juan Pérez"></div>
+      <button id="btnAlumno">Crear</button>
+      <p class="muted">POST /alumnos {dni, nombre}</p>
+    </section>
+
+    <!-- CURSO -->
+    <section class="card">
+      <h2>Crear Curso</h2>
+      <div class="row"><label>Código</label><input id="cu_codigo" placeholder="PROG1"></div>
+      <div class="row"><label>Nombre</label><input id="cu_nombre" placeholder="Programación I"></div>
+      <button id="btnCurso">Crear</button>
+      <p class="muted">POST /cursos {codigo, nombre}</p>
+    </section>
+
+    <!-- MATRICULAR -->
+    <section class="card">
+      <h2>Matricular Alumno</h2>
+      <div class="row"><label>Alumno ID</label><input id="mat_alumnoId" placeholder="1"></div>
+      <div class="row"><label>Curso ID</label><input id="mat_cursoId" placeholder="1"></div>
+      <button id="btnMatricular">Matricular</button>
+      <p class="muted">POST /notas/matricular?alumnoId=&cursoId=</p>
+    </section>
+
+    <!-- ASIGNAR NOTA -->
+    <section class="card">
+      <h2>Asignar Nota</h2>
+      <div class="row"><label>Alumno ID</label><input id="no_alumnoId" placeholder="1"></div>
+      <div class="row"><label>Curso ID</label><input id="no_cursoId" placeholder="1"></div>
+      <div class="row"><label>Nota</label><input id="no_nota" placeholder="0-20"></div>
+      <button id="btnAsignar">Asignar</button>
+      <p class="muted">POST /notas/asignar?alumnoId=&cursoId=&nota=</p>
+    </section>
+
+    <!-- REPORTE ALUMNO -->
+    <section class="card">
+      <h2>Reporte por Alumno</h2>
+      <div class="row"><label>Alumno ID</label><input id="rep_alumnoId" placeholder="1"></div>
+      <button id="btnRepAlumno">Consultar</button>
+      <div id="tblAlumno"></div>
+      <p class="muted">GET /notas/reporte/alumno/{alumnoId}</p>
+    </section>
+
+    <!-- REPORTE CURSO -->
+    <section class="card">
+      <h2>Reporte por Curso</h2>
+      <div class="row"><label>Curso ID</label><input id="rep_cursoId" placeholder="1"></div>
+      <button id="btnRepCurso">Consultar</button>
+      <div id="tblCurso"></div>
+      <p class="muted">GET /notas/reporte/curso/{cursoId}</p>
+    </section>
+  </div>
+
+  <h3>Consola</h3>
+  <div id="log" class="log"></div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const log = (msg, type = "") => {
+      const prefix = type === "ok" ? "✔ " : type === "err" ? "✖ " : "• ";
+      $("log").textContent = prefix + msg + "\n" + $("log").textContent;
+    };
+
+    async function handleJson(res) {
+      const ct = res.headers.get("content-type") || "";
+      if (ct.includes("application/json")) return res.json();
+      return res.text();
+    }
+
+    function renderTable(containerId, rows) {
+      if (!Array.isArray(rows)) { $(containerId).innerHTML = "<p class='muted'>Sin datos.</p>"; return; }
+      if (rows.length === 0) { $(containerId).innerHTML = "<p class='muted'>Sin resultados.</p>"; return; }
+      const keys = Object.keys(rows[0]);
+      const head = "<tr>" + keys.map(k => `<th>${k}</th>`).join("") + "</tr>";
+      const body = rows.map(r => "<tr>" + keys.map(k => `<td>${r[k] ?? ""}</td>`).join("") + "</tr>").join("");
+      $(containerId).innerHTML = `<table>${head}${body}</table>`;
+    }
+
+    /* Crear Alumno */
+    $("btnAlumno").onclick = async () => {
+      const dni = $("al_dni").value.trim();
+      const nombre = $("al_nombre").value.trim();
+      if (!dni || !nombre) return log("Completa DNI y Nombre.", "err");
+      try {
+        const r = await fetch("/alumnos", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ dni, nombre }).toString()
+        });
+        const data = await handleJson(r);
+        if (r.ok) log(`Alumno creado: ${JSON.stringify(data)}`, "ok");
+        else log(`Error crear alumno: ${JSON.stringify(data)}`, "err");
+      } catch (e) { log("Fallo de red al crear alumno: " + e.message, "err"); }
+    };
+
+
+    /* Crear Curso */
+    $("btnCurso").onclick = async () => {
+      const codigo = $("cu_codigo").value.trim();
+      const nombre = $("cu_nombre").value.trim();
+      if (!codigo || !nombre) return log("Completa Código y Nombre.", "err");
+      try {
+        const r = await fetch("/cursos", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ codigo, nombre }).toString()
+        });
+        const data = await handleJson(r);
+        if (r.ok) log(`Curso creado: ${JSON.stringify(data)}`, "ok");
+        else log(`Error crear curso: ${JSON.stringify(data)}`, "err");
+      } catch (e) { log("Fallo de red al crear curso: " + e.message, "err"); }
+    };
+
+
+    /* Matricular (ya estaba bien: POST /notas/matricular con query) */
+    $("btnMatricular").onclick = async () => {
+      const alumnoId = $("mat_alumnoId").value.trim();
+      const cursoId = $("mat_cursoId").value.trim();
+      if (!alumnoId || !cursoId) return log("Completa AlumnoID y CursoID.", "err");
+      try {
+        const r = await fetch(`/notas/matricular?alumnoId=${encodeURIComponent(alumnoId)}&cursoId=${encodeURIComponent(cursoId)}`, { method: "POST" });
+        const data = await handleJson(r);
+        if (r.ok) log(`Matriculado OK: ${JSON.stringify(data)}`, "ok");
+        else log(`Error al matricular: ${JSON.stringify(data)}`, "err");
+      } catch (e) { log("Fallo de red al matricular: " + e.message, "err"); }
+    };
+
+    /* Asignar Nota → debe ser PUT /notas con query params (no POST /notas/asignar) */
+    $("btnAsignar").onclick = async () => {
+      const alumnoId = $("no_alumnoId").value.trim();
+      const cursoId = $("no_cursoId").value.trim();
+      const nota = $("no_nota").value.trim(); // puede ir vacío
+      if (!alumnoId || !cursoId) return log("Completa AlumnoID y CursoID.", "err");
+
+      const qs = new URLSearchParams({ alumnoId, cursoId });
+      if (nota !== "") qs.append("nota", nota);
+
+      try {
+        const r = await fetch(`/notas?${qs.toString()}`, { method: "PUT" });
+        const data = await handleJson(r);
+        if (r.ok) log(`Nota asignada: ${JSON.stringify(data)}`, "ok");
+        else log(`Error al asignar nota: ${JSON.stringify(data)}`, "err");
+      } catch (e) { log("Fallo de red al asignar nota: " + e.message, "err"); }
+    };
+
+    /* Reporte por Alumno → GET /notas/alumno/{id} */
+    $("btnRepAlumno").onclick = async () => {
+      const id = $("rep_alumnoId").value.trim();
+      if (!id) return log("Ingresa AlumnoID.", "err");
+      try {
+        const r = await fetch(`/notas/alumno/${encodeURIComponent(id)}`);
+        const data = await handleJson(r);
+        if (r.ok) { renderTable("tblAlumno", data); log(`Reporte alumno ${id}: OK`, "ok"); }
+        else { $("tblAlumno").innerHTML = ""; log(`Error reporte alumno: ${JSON.stringify(data)}`, "err"); }
+      } catch (e) { log("Fallo de red en reporte alumno: " + e.message, "err"); }
+    };
+
+    /* Reporte por Curso → GET /notas/curso/{id} */
+    $("btnRepCurso").onclick = async () => {
+      const id = $("rep_cursoId").value.trim();
+      if (!id) return log("Ingresa CursoID.", "err");
+      try {
+        const r = await fetch(`/notas/curso/${encodeURIComponent(id)}`);
+        const data = await handleJson(r);
+        if (r.ok) { renderTable("tblCurso", data); log(`Reporte curso ${id}: OK`, "ok"); }
+        else { $("tblCurso").innerHTML = ""; log(`Error reporte curso: ${JSON.stringify(data)}`, "err"); }
+      } catch (e) { log("Fallo de red en reporte curso: " + e.message, "err"); }
+    };
+
+  </script>
+</body>
+
+</html>
